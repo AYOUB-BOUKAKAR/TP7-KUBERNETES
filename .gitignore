@@ -1,0 +1,23 @@
+# fichiers locaux a ne jamais publier
+logs/
+scripts/
+*.log
+*.tar
+*.zip
+kubeconfig*
+*.kubeconfig
+.kube/
+rendu-*.yaml
+*.key
+*.pem
+.env
+
+# sous-produits LaTeX
+*.aux
+*.out
+*.toc
+*.lof
+*.lot
+*.synctex.gz
+*.fdb_latexmk
+*.fls

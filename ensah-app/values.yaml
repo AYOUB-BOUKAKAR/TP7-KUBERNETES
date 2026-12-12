@@ -1,0 +1,28 @@
+api:
+  image:
+    repository: ensah/api
+    tag: "1.0"
+  replicas: 1
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { cpu: 500m, memory: 256Mi }
+
+frontend:
+  image: nginxinc/nginx-unprivileged:1.27-alpine
+  replicas: 1
+
+postgres:
+  image: postgres:16
+  storage: 1Gi
+
+db:
+  name: ensah
+  user: ensah
+  password: ensah123
+
+gateway:
+  name: eg
+  namespace: default
+
+route:
+  hostname: dev.localhost

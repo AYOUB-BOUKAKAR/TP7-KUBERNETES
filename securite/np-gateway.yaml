@@ -1,0 +1,22 @@
+# api et frontend n'acceptent que le trafic venant du namespace envoy-gateway-system
+# (ports des conteneurs : 8000 pour l'api, 8080 pour nginx-unprivileged)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: web-depuis-gateway, namespace: dev }
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values: ["api", "frontend"]
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: envoy-gateway-system
+      ports:
+        - protocol: TCP
+          port: 8000
+        - protocol: TCP
+          port: 8080

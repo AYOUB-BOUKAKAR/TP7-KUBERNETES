@@ -1,0 +1,509 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage{fontspec}
+\usepackage{polyglossia}
+\setdefaultlanguage{french}
+\setmainfont{Latin Modern Roman}
+\setsansfont{Latin Modern Sans}
+\setmonofont[Scale=0.85]{DejaVu Sans Mono}
+\usepackage[margin=2.2cm,headheight=14pt]{geometry}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{caption}
+\usepackage[most]{tcolorbox}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{ensah}{RGB}{31,73,125}
+\definecolor{fondcode}{RGB}{246,248,250}
+\definecolor{cle}{RGB}{0,92,153}
+\definecolor{commentaire}{RGB}{106,115,125}
+\definecolor{chaine}{RGB}{163,21,21}
+
+\titleformat{\section}{\Large\bfseries\color{ensah}}{\thesection.}{0.6em}{}[\vspace{-0.4em}\textcolor{ensah}{\rule{\linewidth}{0.8pt}}]
+\titleformat{\subsection}{\large\bfseries\color{ensah}}{\thesubsection}{0.6em}{}
+\titleformat{\subsubsection}{\normalsize\bfseries}{\thesubsubsection}{0.6em}{}
+
+\captionsetup{font=small,labelfont={bf,color=ensah},labelsep=endash}
+\captionsetup[lstlisting]{font=small,labelfont={bf,color=ensah},labelsep=endash}
+\renewcommand{\lstlistingname}{Listing}
+
+\lstdefinelanguage{yaml}{
+  keywords={true,false,null},
+  comment=[l]{\#},
+  morestring=[b]",
+  morestring=[b]',
+  sensitive=false
+}
+\lstset{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{fondcode},
+  frame=single, rulecolor=\color{black!15},
+  keywordstyle=\color{cle}\bfseries,
+  commentstyle=\color{commentaire}\itshape,
+  stringstyle=\color{chaine},
+  breaklines=true, breakatwhitespace=false,
+  columns=fullflexible, keepspaces=true,
+  showstringspaces=false, tabsize=2,
+  xleftmargin=4pt, xrightmargin=4pt,
+  aboveskip=8pt, belowskip=8pt,
+  literate={é}{{\'e}}1 {è}{{\`e}}1 {à}{{\`a}}1
+}
+
+\newcommand{\capture}[3]{%
+  \begin{figure}[H]
+    \centering
+    \includegraphics[width=#3\linewidth]{../captures/#1}
+    \caption{#2}
+    \label{fig:#1}
+  \end{figure}}
+
+\newtcolorbox{remarque}[1][Remarque]{colback=ensah!4,colframe=ensah!70,fonttitle=\bfseries,title=#1,boxrule=0.6pt,arc=2pt,left=6pt,right=6pt,top=4pt,bottom=4pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\normalfont\small\color{ensah}TP 7 Kubernetes -- Packaging Helm et sécurité}
+\fancyhead[R]{\normalfont\small\color{ensah}GL ENSAH 2026/2027}
+\fancyfoot[C]{\normalfont\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\setlength{\parskip}{0.45em}
+\setlength{\parindent}{0pt}
+
+\begin{document}
+
+% ================= PAGE DE GARDE =================
+\begin{titlepage}
+\centering
+{\large Université Abdelmalek Essaâdi\par}
+{\large École Nationale des Sciences Appliquées d'Al Hoceima\par}
+\vspace{0.3cm}
+{\normalsize Département Mathématiques et Informatique -- Filière Génie Informatique\par}
+\vspace{0.4cm}
+\textcolor{ensah}{\rule{\linewidth}{1.2pt}}
+\vspace{2.2cm}
+
+{\Large\color{ensah} Module : Virtualisation et Cloud Computing\par}
+\vspace{0.8cm}
+{\Huge\bfseries\color{ensah} Compte rendu du TP 7 Kubernetes\par}
+\vspace{0.5cm}
+{\LARGE « Packaging Helm et sécurité »\par}
+\vspace{0.6cm}
+{\large Chart Helm multi-environnement, RBAC, Pod Security Admission et NetworkPolicies\par}
+
+\vspace{2.8cm}
+\begin{tabular}{rl}
+\textbf{Réalisé par :} & AYOUB BOUKAKAR \\[4pt]
+\textbf{Filière :} & GI-3, option Génie Logiciel (GL) \\[4pt]
+\textbf{Encadrante :} & Dr Hayat ROUTAIB \\
+\end{tabular}
+
+\vfill
+\textcolor{ensah}{\rule{\linewidth}{1.2pt}}\\[4pt]
+{\large Année universitaire 2026 -- 2027\par}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ================= 1. INTRODUCTION =================
+\section{Introduction et objectifs}
+
+Au TP précédent, nous avons construit une application 3-tiers : un frontend nginx qui appelle une API Flask, elle-même reliée à PostgreSQL, le tout exposé par la Gateway API (Envoy Gateway). Ce TP reprend cette application pour la rendre \textbf{déployable proprement dans plusieurs environnements} et \textbf{plus sûre}. Il comporte trois axes :
+
+\begin{enumerate}[leftmargin=*]
+  \item \textbf{Packaging Helm} : transformer les manifestes en un chart \texttt{ensah-app} paramétrable, puis l'installer deux fois avec des valeurs différentes (\texttt{dev} et \texttt{prod}). On teste aussi la mise à jour, l'historique et le retour arrière.
+  \item \textbf{Moindre privilège} : un compte de service en lecture seule (RBAC), des conteneurs non privilégiés (\texttt{securityContext}), et la \emph{Pod Security Admission} au niveau \texttt{restricted} sur \texttt{prod}.
+  \item \textbf{Cloisonnement réseau} : des NetworkPolicies pour que seul le flux Gateway $\rightarrow$ frontend/API $\rightarrow$ PostgreSQL soit autorisé.
+\end{enumerate}
+
+Les livrables demandés sont : le dossier du chart, \texttt{values-dev.yaml}, \texttt{values-prod.yaml}, les manifestes RBAC et NetworkPolicy, les sorties des \texttt{kubectl auth can-i} et les réponses aux questions. Le défi (\texttt{values.schema.json}) a aussi été réalisé.
+
+% ================= 2. ENVIRONNEMENT =================
+\section{Environnement de travail}
+
+Le TP a été réalisé sous Windows 11, avec Docker Desktop et PowerShell. Il réutilise le cluster \textbf{kind} \texttt{tp-k8s} des TP précédents : 1 control-plane et 2 workers. La machine dispose de 32 Go de RAM, il n'a donc pas été nécessaire de passer à un cluster à un seul nœud.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{ll}
+\toprule
+\textbf{Outil} & \textbf{Version} \\
+\midrule
+kind & v0.33.0 (applique les NetworkPolicies via kindnet, $\geq$ 0.24) \\
+kubectl (client / serveur) & v1.37.2 / v1.37.0 \\
+Helm & v4.3.2 \\
+Envoy Gateway & v1.8.3 (release Helm \texttt{eg}) \\
+Image de l'API & \texttt{ensah/api:1.0} (construite au TP 6) \\
+\bottomrule
+\end{tabular}
+\caption{Versions des outils utilisés}
+\end{table}
+
+\capture{A00_environnement.png}{Versions des outils et nœuds du cluster kind}{0.42}
+
+\subsection{Un seul Gateway pour deux environnements}
+
+Les deux environnements (\texttt{dev} et \texttt{prod}) sont exposés par le \textbf{même Gateway} \texttt{eg}, placé dans le namespace \texttt{default}. Deux adaptations ont été nécessaires :
+
+\begin{itemize}[leftmargin=*]
+  \item Par défaut, un listener n'accepte que les HTTPRoutes de son propre namespace (\texttt{allowedRoutes: Same}). On l'ouvre aux routes des autres namespaces avec \texttt{allowedRoutes.namespaces.from: All}.
+  \item Pour que les deux routes ne se marchent pas dessus, chacune déclare son nom d'hôte : \texttt{dev.localhost} et \texttt{prod.localhost}. Les navigateurs résolvent \texttt{*.localhost} vers 127.0.0.1, ce qui évite de modifier le fichier \texttt{hosts}. Avec \texttt{curl}, on précise l'en-tête \texttt{Host}.
+\end{itemize}
+
+\lstinputlisting[language=yaml,caption={gateway-allroutes.yaml -- Gateway partagé entre les namespaces}]{../gateway-allroutes.yaml}
+
+\capture{A01_gateway.png}{Gateway \texttt{eg}, GatewayClass acceptée et proxy Envoy en fonctionnement}{0.54}
+
+\begin{remarque}
+kind ne fournit pas de load balancer. Le Gateway reste donc sans adresse externe : \texttt{PROGRAMMED} indique \texttt{False}, avec la raison \texttt{AddressNotAssigned}. Le listener est pourtant bien programmé, et l'accès se fait par un \texttt{port-forward} vers le Service Envoy, comme au TP 6.
+\end{remarque}
+
+% ================= 3. PARTIE A =================
+\section{Partie A : chart Helm de l'application}
+
+\subsection{Création du chart}
+
+On génère le squelette avec \texttt{helm create}, puis on vide le dossier \texttt{templates/} pour y placer nos propres manifestes : Secret, PostgreSQL, API, frontend et HTTPRoute.
+
+\capture{A02_helm_create.png}{Création du chart et vidage du dossier \texttt{templates/}}{0.49}
+
+Les valeurs codées en dur sont remplacées par des variables Helm :
+\begin{itemize}[leftmargin=*]
+  \item \texttt{\{\{ .Values.api.image.tag \}\}} et \texttt{\{\{ .Values.api.image.repository \}\}} pour l'image de l'API ;
+  \item \texttt{\{\{ .Values.api.replicas \}\}} et \texttt{\{\{ .Values.frontend.replicas \}\}} pour le nombre de réplicas ;
+  \item \texttt{\{\{ .Values.postgres.storage \}\}} pour la taille du PVC de PostgreSQL ;
+  \item \texttt{\{\{ toYaml .Values.api.resources | nindent 12 \}\}} pour les \emph{requests} et \emph{limits} de l'API ;
+  \item \texttt{\{\{ .Release.Name \}\}} pour le nom de la ConfigMap et de la HTTPRoute, ainsi que le label \texttt{release} de toutes les ressources.
+\end{itemize}
+
+Les Services gardent des noms fixes (\texttt{api}, \texttt{frontend}, \texttt{postgres}). Chaque release est installée dans son propre namespace, donc il n'y a pas de collision, et l'API continue de joindre la base via \texttt{DB\_HOST=postgres}.
+
+\capture{A03_arborescence_chart.png}{Arborescence du chart et variables \texttt{.Values} / \texttt{.Release} utilisées dans les templates}{1.00}
+
+\lstinputlisting[language=yaml,caption={ensah-app/templates/httproute.yaml -- route paramétrée par environnement}]{../ensah-app/templates/httproute.yaml}
+
+Les templates complets se trouvent en annexe~\ref{annexe}.
+
+\subsection{Valeurs par environnement}
+
+Le fichier \texttt{values.yaml} du chart porte les valeurs par défaut. Les deux fichiers ci-dessous ne surchargent que ce qui change selon l'environnement :
+
+\begin{minipage}[t]{0.46\linewidth}
+\lstinputlisting[language=yaml,caption={values-dev.yaml}]{../values-dev.yaml}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.50\linewidth}
+\lstinputlisting[language=yaml,caption={values-prod.yaml}]{../values-prod.yaml}
+\end{minipage}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lcc}
+\toprule
+ & \textbf{dev} & \textbf{prod} \\
+\midrule
+Réplicas API / frontend & 1 / 1 & 3 / 2 \\
+Stockage PostgreSQL & 1Gi & 5Gi \\
+Requests API (CPU / mémoire) & 100m / 128Mi & 200m / 256Mi \\
+Limits API (CPU / mémoire) & 500m / 256Mi & 1 / 512Mi \\
+Nom d'hôte & \texttt{dev.localhost} & \texttt{prod.localhost} \\
+Mot de passe de la base & valeur par défaut & valeur propre à la prod \\
+\bottomrule
+\end{tabular}
+\caption{Différences entre les deux environnements}
+\end{table}
+
+\subsection{Validation du chart}
+
+\texttt{helm lint} vérifie la structure du chart et le rendu des templates avec chaque fichier de valeurs. Le seul message est une information sur l'icône facultative.
+
+\capture{A05_helm_lint.png}{\texttt{helm lint} avec les valeurs par défaut, dev et prod : aucun échec}{0.44}
+
+\texttt{helm template} produit les manifestes finaux sans rien installer. Sous PowerShell, la commande \texttt{less} de l'énoncé n'existe pas : on affiche donc un seul template avec \texttt{-s}, ou on enregistre le rendu dans un fichier.
+
+\capture{A06_helm_template_api_dev.png}{Rendu du Deployment de l'API en dev : les variables sont remplacées}{0.37}
+
+\capture{A07_helm_template_dev_vs_prod.png}{Comparaison des rendus dev et prod (réplicas, stockage, nom d'hôte)}{1.00}
+
+\subsection{Installation des deux releases}
+
+\capture{A08_helm_install.png}{\texttt{helm install} de \texttt{app-dev} et \texttt{app-prod} dans leurs namespaces}{0.69}
+
+\capture{A09_pods_dev_prod.png}{Releases Helm, pods, Services et PVC : 1 API et 1Gi en dev, 3 API et 5Gi en prod}{1.00}
+
+\capture{A10_httproutes.png}{Les deux HTTPRoutes sont acceptées par le Gateway}{0.70}
+
+\subsection{Tests à travers le Gateway}
+
+\capture{A11_tests_gateway.png}{Accès via le Gateway : compteurs indépendants par environnement, répartition sur les 3 pods API en prod}{1.00}
+
+Chaque environnement a sa propre base : le compteur de visites de \texttt{prod} repart de 1. En prod, les requêtes sont réparties entre les trois pods de l'API.
+
+\capture{A12_navigateur_dev.png}{Application dev dans le navigateur (\texttt{http://dev.localhost:8888})}{0.80}
+\capture{A13_navigateur_prod.png}{Application prod dans le navigateur (\texttt{http://prod.localhost:8888})}{0.80}
+
+\subsection{Mise à jour, historique et retour arrière}
+
+\capture{A14_helm_upgrade.png}{\texttt{helm upgrade} avec \texttt{--set api.replicas=2} : révision 2, deux pods API}{0.74}
+
+\capture{A15_helm_rollback.png}{\texttt{helm rollback app-dev 1} : retour à un seul pod, l'historique ajoute une révision 3 « Rollback to 1 »}{0.74}
+
+Le rollback ne supprime pas la révision 2 : il crée une \textbf{nouvelle révision} (3) dont le contenu est celui de la révision 1. L'historique reste donc complet et traçable.
+
+% ================= 4. PARTIE B =================
+\section{Partie B : RBAC, ServiceAccount et durcissement}
+
+\subsection{Compte de service en lecture seule}
+
+\lstinputlisting[language=yaml,caption={securite/rbac-lecteur.yaml}]{../securite/rbac-lecteur.yaml}
+
+\capture{B01_rbac_apply.png}{Création du ServiceAccount, du Role et du RoleBinding}{0.45}
+
+On vérifie les droits avec \texttt{kubectl auth can-i}, en se faisant passer pour le compte de service (\texttt{--as}) :
+
+\capture{B02_auth_can_i.png}{Sorties des \texttt{kubectl auth can-i}}{1.00}
+
+\begin{table}[H]
+\centering
+\begin{tabularx}{\linewidth}{Xcc}
+\toprule
+\textbf{Action testée (en tant que \texttt{dev:lecteur})} & \textbf{Attendu} & \textbf{Obtenu} \\
+\midrule
+\texttt{list pods -n dev} & yes & \textbf{yes} \\
+\texttt{delete pods -n dev} & no & \textbf{no} \\
+\texttt{list secrets -n dev} & no & \textbf{no} \\
+\texttt{get pods -n prod} & Forbidden & \textbf{Forbidden} \\
+\bottomrule
+\end{tabularx}
+\caption{Résultats du contrôle d'accès}
+\end{table}
+
+\capture{B03_lecteur_en_action.png}{Le compte \texttt{lecteur} lit les pods et les logs, mais ne peut ni supprimer un pod ni lister les Secrets}{1.00}
+
+\subsection{Durcissement du conteneur de l'API}
+
+On ajoute au conteneur de l'API le \texttt{securityContext} demandé par l'énoncé, puis on met à jour \texttt{dev} :
+
+\capture{B04_api_securitycontext.png}{\texttt{securityContext} de l'énoncé ajouté au template de l'API}{0.74}
+
+Le nouveau pod part en \texttt{CrashLoopBackOff}. Ses logs montrent que Python ne trouve \textbf{aucun répertoire temporaire inscriptible}. Gunicorn crée un fichier temporaire pour chaque worker (le battement de cœur entre le maître et ses workers), et avec \texttt{readOnlyRootFilesystem: true}, \texttt{/tmp}, \texttt{/var/tmp}, \texttt{/usr/tmp} et \texttt{/app} sont en lecture seule. L'ancien pod continue de servir pendant ce temps : la mise à jour progressive (\emph{rolling update}) ne supprime l'ancien pod que lorsque le nouveau est prêt.
+
+\capture{B05_api_crash_readonly.png}{L'API plante : « No usable temporary directory found »}{0.72}
+
+La correction consiste à monter un volume \texttt{emptyDir} sur \texttt{/tmp}. C'est le seul endroit inscriptible du conteneur ; le reste du système de fichiers reste en lecture seule.
+
+\capture{B06_api_emptydir_tmp.png}{Correction : \texttt{emptyDir} sur \texttt{/tmp}, le déploiement aboutit}{0.78}
+
+\capture{B07_api_verif_conteneur.png}{Vérification : uid 1000, racine en lecture seule, \texttt{/tmp} inscriptible}{0.51}
+
+\subsection{Pod Security Admission sur \texttt{prod}}
+
+On active le niveau \texttt{restricted} en mode \texttt{enforce} sur le namespace \texttt{prod}. Kubernetes accepte le label, mais avertit que les pods existants ne respectent pas ce niveau. Ces pods ne sont pas expulsés : seuls les \textbf{nouveaux} pods sont contrôlés.
+
+\capture{B08_psa_label_prod.png}{Label \texttt{pod-security.kubernetes.io/enforce=restricted} sur \texttt{prod}}{0.97}
+
+On redéploie ensuite \texttt{prod} : mise à jour de la release, redémarrage du frontend et suppression du pod PostgreSQL. Helm affiche déjà des avertissements « would violate PodSecurity ».
+
+\capture{B09_redeploiement_prod_refuse.png}{Redéploiement de \texttt{prod} : avertissements PodSecurity}{1.00}
+
+\capture{B10_pods_refuses_events.png}{Les nouveaux pods de l'API sont refusés : \texttt{seccompProfile} manquant}{1.00}
+
+\capture{B10b_refus_frontend_postgres.png}{Le frontend nginx et PostgreSQL sont refusés eux aussi (exécution en root)}{1.00}
+
+Le pod \texttt{postgres-0} supprimé n'a pas pu être recréé, et les nouveaux ReplicaSets de l'API et du frontend restent à zéro pod. Le tableau suivant résume ce qui a été refusé et comment chaque point a été corrigé dans le chart :
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\linewidth}{lXX}
+\toprule
+\textbf{Composant} & \textbf{Violation du profil \texttt{restricted}} & \textbf{Correction dans le chart} \\
+\midrule
+API & \texttt{seccompProfile} absent & \texttt{seccompProfile: RuntimeDefault}, \texttt{runAsUser: 1000} au niveau du pod \\
+Frontend & image nginx en root, \texttt{allowPrivilegeEscalation}, capabilities, seccomp & image \texttt{nginxinc/nginx-unprivileged} (uid 101, port 8080), \texttt{securityContext} complet ; le Service cible désormais le port 8080 \\
+PostgreSQL & conteneur en root, \texttt{allowPrivilegeEscalation}, capabilities, seccomp & \texttt{runAsUser/runAsGroup/fsGroup: 999} (utilisateur \texttt{postgres} de l'image), \texttt{securityContext} complet \\
+\bottomrule
+\end{tabularx}
+\caption{Corrections apportées pour respecter le profil \texttt{restricted}}
+\end{table}
+
+\lstinputlisting[language=yaml,firstline=18,lastline=56,caption={Extrait du template final de l'API (pod et conteneur durcis)}]{../ensah-app/templates/api.yaml}
+
+\capture{B11_correction_chart.png}{Vérification des corrections dans le chart et \texttt{helm lint}}{1.00}
+
+\capture{B12_redeploiement_prod_ok.png}{Redéploiement de \texttt{prod} avec le chart corrigé : tous les pods sont acceptés}{0.61}
+
+\capture{B13_redeploiement_dev.png}{\texttt{dev} mis à jour avec le même chart durci}{0.74}
+
+\capture{B14_psa_verif.png}{Conteneurs non root en prod ; un pod busybox en root est refusé par la PSA}{1.00}
+
+\capture{B15_tests_gateway.png}{L'application fonctionne toujours en dev et en prod après le durcissement}{1.00}
+
+Les données sont conservées : le compteur de \texttt{dev} reprend là où il s'était arrêté, car le volume PostgreSQL a été initialisé par l'utilisateur \texttt{postgres} (uid 999), qui est justement celui sous lequel le conteneur tourne maintenant.
+
+% ================= 5. PARTIE C =================
+\section{Partie C : NetworkPolicies}
+
+L'objectif est de n'autoriser que le flux \textbf{Gateway $\rightarrow$ frontend/API $\rightarrow$ PostgreSQL} dans le namespace \texttt{dev}. kind (v0.33) applique les NetworkPolicies via kindnet, sans CNI supplémentaire.
+
+\subsection{Situation de départ}
+
+Sans aucune politique, n'importe quel pod du namespace peut ouvrir une connexion vers la base :
+
+\capture{C01_pirate_avant.png}{Sans NetworkPolicy, le pod \texttt{pirate} joint \texttt{postgres:5432} (« open »)}{1.00}
+
+\subsection{Refus par défaut}
+
+\capture{C02_default_deny.png}{Application de \texttt{default-deny-ingress}}{0.47}
+
+\capture{C03_application_bloquee.png}{L'application ne répond plus (HTTP 000) et le pod \texttt{pirate} n'atteint plus la base}{1.00}
+
+Tout le trafic entrant est désormais bloqué, y compris celui du Gateway vers le frontend et l'API. Les pods restent \texttt{Running} et prêts, car les sondes du kubelet partent du nœud lui-même et ne sont pas filtrées.
+
+\subsection{Politiques d'autorisation}
+
+\begin{minipage}[t]{0.48\linewidth}
+\lstinputlisting[language=yaml,caption={securite/np-postgres.yaml}]{../securite/np-postgres.yaml}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\linewidth}
+\lstinputlisting[language=yaml,caption={securite/np-gateway.yaml}]{../securite/np-gateway.yaml}
+\end{minipage}
+
+\begin{remarque}
+Les ports d'une NetworkPolicy sont ceux \textbf{des conteneurs}, pas ceux des Services. Le Service \texttt{frontend} expose le port 80, mais le conteneur \texttt{nginx-unprivileged} écoute sur 8080 : c'est donc le port 8080 qu'il faut autoriser.
+\end{remarque}
+
+\capture{C05_apply_politiques.png}{Application des politiques et détail de \texttt{web-depuis-gateway}}{0.62}
+
+\subsection{Vérification}
+
+\capture{C06_verification.png}{Le pod \texttt{pirate} reste bloqué, l'application fonctionne via le Gateway}{1.00}
+
+\capture{C07_navigateur_dev_avec_networkpolicies.png}{Application dev dans le navigateur avec les NetworkPolicies actives}{0.80}
+
+Le compteur de visites continue d'augmenter : l'API, autorisée par \texttt{postgres-depuis-api}, accède toujours à la base, alors qu'un pod quelconque du même namespace en est empêché.
+
+% ================= 6. QUESTIONS =================
+\section{Réponses aux questions}
+
+\subsection*{Question 1 -- Role/RoleBinding et ClusterRole/ClusterRoleBinding}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\linewidth}{lXX}
+\toprule
+ & \textbf{Role / RoleBinding} & \textbf{ClusterRole / ClusterRoleBinding} \\
+\midrule
+Portée & limitée à \textbf{un namespace} & \textbf{tout le cluster} \\
+Ressources & ressources namespacées (pods, services, secrets\ldots) & idem, plus les ressources non namespacées (nodes, namespaces, PersistentVolumes, CRD) et les URL non-ressources (\texttt{/healthz}) \\
+Usage typique & droits d'une application ou d'une équipe dans son namespace & administrateurs, contrôleurs, outils de supervision \\
+\bottomrule
+\end{tabularx}
+\caption{Comparaison des objets RBAC}
+\end{table}
+
+Les deux se combinent : un \textbf{RoleBinding peut référencer un ClusterRole}. Les droits du ClusterRole ne s'appliquent alors que dans le namespace du RoleBinding, ce qui permet de définir un rôle une seule fois (par exemple \texttt{view}) et de l'accorder namespace par namespace. À l'inverse, un ClusterRoleBinding accorde le ClusterRole sur tous les namespaces.
+
+Notre test le montre : le Role \texttt{lecture-pods} n'existe que dans \texttt{dev}, d'où le \texttt{Forbidden} sur \texttt{get pods -n prod}. Pour respecter le moindre privilège, on préfère un Role/RoleBinding dès que le besoin se limite à un namespace.
+
+\subsection*{Question 2 -- Pourquoi \texttt{readOnlyRootFilesystem} peut casser une application}
+
+Avec \texttt{readOnlyRootFilesystem: true}, tout le système de fichiers du conteneur devient en lecture seule. Or beaucoup de programmes écrivent sur le disque sans que cela se voie : fichiers temporaires, caches, fichiers PID, sockets, logs locaux.
+
+Nous l'avons observé directement (figure~\ref{fig:B05_api_crash_readonly.png}). Gunicorn crée un fichier temporaire par worker via le module \texttt{tempfile} de Python ; aucun répertoire n'étant inscriptible, il lève \texttt{FileNotFoundError: No usable temporary directory found} et le conteneur redémarre en boucle. nginx a le même besoin pour \texttt{/var/cache/nginx} et son fichier PID.
+
+Le contournement consiste à \textbf{monter un volume \texttt{emptyDir} uniquement sur les répertoires qui doivent être inscriptibles}, ici \texttt{/tmp} :
+
+\begin{lstlisting}[language=yaml]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}          # ou { medium: Memory, sizeLimit: 64Mi }
+\end{lstlisting}
+
+Le volume est propre au pod et disparaît avec lui. Le code et les bibliothèques restent en lecture seule : un attaquant ne peut ni modifier l'application ni y déposer un binaire durable. Avec \texttt{medium: Memory}, le volume est en RAM, et \texttt{sizeLimit} borne sa taille.
+
+\subsection*{Question 3 -- Une NetworkPolicy sans \texttt{Egress} limite-t-elle les sorties ?}
+
+\textbf{Non.} \texttt{policyTypes} indique quel sens de trafic la politique isole. Si on ne précise que \texttt{["Ingress"]} (ou si on omet le champ sans écrire de règle \texttt{egress}), seul le trafic entrant des pods sélectionnés est filtré, et leurs connexions sortantes restent libres. C'est le cas de toutes nos politiques de la partie C : l'API pouvait encore joindre n'importe quel service ou Internet.
+
+Pour limiter les sorties, il faut une politique avec \texttt{policyTypes: ["Egress"]}. Dès qu'un pod est sélectionné en egress, \textbf{tout} ce qui n'est pas explicitement autorisé est bloqué, y compris le DNS. Il faut donc autoriser CoreDNS (UDP et TCP 53), sinon le nom \texttt{postgres} ne se résout plus. Voici la politique proposée pour l'API :
+
+\lstinputlisting[language=yaml,caption={securite/np-api-egress.yaml -- l'API ne sort que vers le DNS et PostgreSQL}]{../securite/np-api-egress.yaml}
+
+Dans la première règle, \texttt{namespaceSelector} et \texttt{podSelector} sont dans le \textbf{même} élément de la liste \texttt{to} : ils se combinent en ET (les pods \texttt{k8s-app=kube-dns} \emph{du namespace} \texttt{kube-system}). S'ils étaient dans deux éléments séparés, ils se combineraient en OU.
+
+\capture{C08_egress_api.png}{Application de la politique egress de l'API}{0.51}
+
+\capture{C09_egress_verification.png}{L'application fonctionne et l'API joint PostgreSQL, mais ni le frontend ni Internet}{1.00}
+
+Les résultats valident la politique. Le DNS fonctionne, puisque les noms \texttt{frontend} et \texttt{example.com} sont résolus, et l'API joint PostgreSQL. La connexion vers le frontend expire (\texttt{timed out}) et la sortie vers Internet est rejetée (\texttt{Network is unreachable}).
+
+% ================= 7. DEFI =================
+\section{Défi : validation des valeurs avec \texttt{values.schema.json}}
+
+Helm valide automatiquement les valeurs fusionnées contre le fichier \texttt{values.schema.json} du chart (JSON Schema) lors de \texttt{lint}, \texttt{template}, \texttt{install} et \texttt{upgrade}. Le schéma impose un nombre de réplicas entier supérieur ou égal à 1 et un tag d'image non vide :
+
+\lstinputlisting[language=java,caption={ensah-app/values.schema.json}]{../ensah-app/values.schema.json}
+
+\capture{D02_lint_valide.png}{Les valeurs dev et prod respectent le schéma}{0.44}
+
+\capture{D03_lint_refus.png}{\texttt{helm lint} refuse \texttt{api.replicas=0} et un tag d'image vide}{0.67}
+
+La validation ne sert pas seulement au \texttt{lint} : elle bloque aussi une mise à jour réelle. La release n'est pas modifiée, et aucune révision n'est créée pour la tentative refusée.
+
+\capture{D04_upgrade_refuse.png}{\texttt{helm upgrade} refusé avec \texttt{replicas=0}, puis mise à jour normale (révision 7)}{0.74}
+
+% ================= 8. LIVRABLES =================
+\section{Livrables}
+
+\capture{D05_livrables.png}{Arborescence finale du chart, fichiers de valeurs, manifestes de sécurité et releases installées}{0.97}
+
+\begin{itemize}[leftmargin=*]
+  \item \texttt{ensah-app/} : le chart (\texttt{Chart.yaml}, \texttt{values.yaml}, \texttt{values.schema.json}, \texttt{templates/}) ;
+  \item \texttt{values-dev.yaml}, \texttt{values-prod.yaml} (et \texttt{values-invalide.yaml} pour le défi) ;
+  \item \texttt{securite/rbac-lecteur.yaml} ;
+  \item \texttt{securite/np-default-deny.yaml}, \texttt{np-postgres.yaml}, \texttt{np-gateway.yaml}, \texttt{np-api-egress.yaml} ;
+  \item \texttt{gateway-allroutes.yaml} ;
+  \item les sorties des \texttt{kubectl auth can-i} (figure~\ref{fig:B02_auth_can_i.png}) et les réponses aux questions (section 6).
+\end{itemize}
+
+% ================= 9. CONCLUSION =================
+\section{Conclusion}
+
+Ce TP a transformé une application déployée « à la main » en un \textbf{chart Helm réutilisable}. Un seul jeu de templates sert désormais deux environnements qui ne diffèrent que par leurs fichiers de valeurs, et Helm apporte l'historique des versions, le retour arrière en une commande et, avec le schéma JSON, une validation des valeurs avant tout déploiement.
+
+La partie sécurité a montré que le durcissement est itératif. Chaque protection (\texttt{readOnlyRootFilesystem}, profil \texttt{restricted}, refus réseau par défaut) a d'abord cassé quelque chose, et c'est en analysant précisément l'erreur (logs du pod, événements \texttt{FailedCreate}, tests réseau) qu'on obtient la correction minimale :
+\begin{itemize}[leftmargin=*]
+  \item un \texttt{emptyDir} pour le seul répertoire qui doit être inscriptible ;
+  \item une image nginx non privilégiée ;
+  \item des uid explicites ;
+  \item des politiques réseau qui n'ouvrent que les flux nécessaires.
+\end{itemize}
+
+Au final, l'application tourne avec des conteneurs non root, sans capabilities et avec un système de fichiers en lecture seule. Un compte de service ne voit que ce dont il a besoin, et la base de données n'est joignable que par l'API.
+
+% ================= ANNEXE =================
+\newpage
+\appendix
+\section{Annexe : fichiers complets du chart}\label{annexe}
+
+\lstinputlisting[language=yaml,caption={ensah-app/Chart.yaml}]{../ensah-app/Chart.yaml}
+\lstinputlisting[language=yaml,caption={ensah-app/values.yaml}]{../ensah-app/values.yaml}
+\lstinputlisting[language=yaml,caption={ensah-app/templates/secret.yaml}]{../ensah-app/templates/secret.yaml}
+\lstinputlisting[language=yaml,caption={ensah-app/templates/postgres.yaml}]{../ensah-app/templates/postgres.yaml}
+\lstinputlisting[language=yaml,caption={ensah-app/templates/api.yaml}]{../ensah-app/templates/api.yaml}
+\lstinputlisting[language=yaml,caption={ensah-app/templates/frontend.yaml}]{../ensah-app/templates/frontend.yaml}
+\lstinputlisting[language=yaml,caption={securite/np-default-deny.yaml}]{../securite/np-default-deny.yaml}
+
+\end{document}

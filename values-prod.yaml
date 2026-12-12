@@ -1,0 +1,13 @@
+api:
+  replicas: 3
+  resources:
+    requests: { cpu: 200m, memory: 256Mi }
+    limits: { cpu: "1", memory: 512Mi }
+frontend:
+  replicas: 2
+postgres:
+  storage: 5Gi
+db:
+  password: Pr0d-ensah-2026
+route:
+  hostname: prod.localhost

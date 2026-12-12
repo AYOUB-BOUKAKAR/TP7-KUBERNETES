@@ -1,0 +1,8 @@
+api:
+  replicas: 1
+frontend:
+  replicas: 1
+postgres:
+  storage: 1Gi
+route:
+  hostname: dev.localhost
